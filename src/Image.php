@@ -69,17 +69,10 @@ class Image {
         }
 
         // Set uploads folder
-        $wp_upload_dir = wp_get_upload_dir();
-        $this->uploads_dir['basedir'] = $wp_upload_dir['basedir'] . '/wordpress-popular-posts';
-        $this->uploads_dir['baseurl'] = $wp_upload_dir['baseurl'] . '/wordpress-popular-posts';
+        $this->create_cache_folder();
 
-        if ( ! is_dir($this->uploads_dir['basedir']) ) {
-            // Couldn't create the folder, store thumbnails in Uploads
-            if ( ! wp_mkdir_p($this->uploads_dir['basedir']) ) {
-                $this->uploads_dir['basedir'] = $wp_upload_dir['basedir'];
-                $this->uploads_dir['baseurl'] = $wp_upload_dir['baseurl'];
-            }
-        }
+        // Set .htaccess file
+        $this->create_htaccess_file();
 
         // Set descriptors
         $this->descriptors = ['1.5', '2', '2.5', '3'];
@@ -136,61 +129,13 @@ class Image {
 
         $alt = '';
         $classes = ['wpp-thumbnail', 'wpp_' . $source];
-        $filename = $post_id . '-' . $source . '-' . $size[0] . 'x' . $size[1];
-        $cached = $this->exists($filename);
-
-        // We have a thumbnail already, return it
-        if ( $cached ) {
-            $classes[] = 'wpp_cached_thumb';
-
-            /**
-             * Filters CSS classes assigned to the thumbnail
-             *
-             * @since   5.0.0
-             * @param   array   CSS classes
-             * @param   int     The post ID
-             * @return  array   The new CSS classes
-             */
-            // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound  -- It is prefixed
-            $classes = apply_filters(
-                'wpp_thumbnail_class_attribute',
-                $classes,
-                $post_id
-            );
-            // phpcs:enable
-
-            /**
-             * Filters ALT attribute assigned to the thumbnail
-             *
-             * @since   5.0.0
-             * @param   string  Original ALT attribute
-             * @param   int     The post ID
-             * @return  string  The new ALT attribute
-             */
-            // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- It is prefixed
-            $alt = apply_filters(
-                'wpp_thumbnail_alt_attribute',
-                $this->get_alt_attribute($post_id, $source),
-                $post_id
-            );
-            // phpcs:enable
-
-            return $this->render(
-                $post_id,
-                $cached,
-                $size,
-                is_array($classes) ? implode(' ', $classes) : 'wpp-thumbnail wpp_' . $source,
-                is_string($alt) ? $alt : ''
-            );
-        }
-
         $thumb_url = null;
 
         // Return image as-is, no need to create a new thumbnail
         if (
             ( 'custom_field' == $source && ! $this->admin_options['tools']['thumbnail']['resize'] )
             || ( 'featured' == $source && 'predefined' == $build )
-        ){
+        ) {
             // Get custom field image URL
             if ( 'custom_field' == $source && ! $this->admin_options['tools']['thumbnail']['resize'] ) {
                 $thumb_url = get_post_meta(
@@ -269,48 +214,103 @@ class Image {
                 }
             }
         }
-        // Build a new thumbnail and return it
+        // Build a new thumbnail (if needed) and return it
         else {
-            $file_path = null;
+            // Uploads folder is present
+            if ( $this->get_plugin_uploads_dir() ) {
+                $filename = $post_id . '-' . $source . '-' . $size[0] . 'x' . $size[1];
+                $cached = $this->exists($filename);
 
-            if ( 'custom_field' == $source && $this->admin_options['tools']['thumbnail']['resize'] ) {
-                $thumb_url = get_post_meta(
-                    $post_id,
-                    $this->admin_options['tools']['thumbnail']['field'],
-                    true
-                );
+                // We have a thumbnail already, return it
+                if ( $cached ) {
+                    $classes[] = 'wpp_cached_thumb';
 
-                if ( ! $thumb_url || ! Helper::is_image_url($thumb_url) ) {
-                    // Is this an attachment ID instead of an image URL?
-                    // If so, try to fetch the image
-                    if ( Helper::is_number($thumb_url) ) {
-                        $thumb_url = wp_get_attachment_image_src($thumb_url, 'full');
-                        $thumb_url = is_array($thumb_url) ? $thumb_url[0] : null;
-                    } else {
-                        $thumb_url = null;
+                    /**
+                     * Filters CSS classes assigned to the thumbnail
+                     *
+                     * @since   5.0.0
+                     * @param   array   CSS classes
+                     * @param   int     The post ID
+                     * @return  array   The new CSS classes
+                     */
+                    // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound  -- It is prefixed
+                    $classes = apply_filters(
+                        'wpp_thumbnail_class_attribute',
+                        $classes,
+                        $post_id
+                    );
+                    // phpcs:enable
+
+                    /**
+                     * Filters ALT attribute assigned to the thumbnail
+                     *
+                     * @since   5.0.0
+                     * @param   string  Original ALT attribute
+                     * @param   int     The post ID
+                     * @return  string  The new ALT attribute
+                     */
+                    // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- It is prefixed
+                    $alt = apply_filters(
+                        'wpp_thumbnail_alt_attribute',
+                        $this->get_alt_attribute($post_id, $source),
+                        $post_id
+                    );
+                    // phpcs:enable
+
+                    return $this->render(
+                        $post_id,
+                        $cached,
+                        $size,
+                        is_array($classes) ? implode(' ', $classes) : 'wpp-thumbnail wpp_' . $source,
+                        is_string($alt) ? $alt : ''
+                    );
+                }
+
+                $file_path = null;
+
+                if ( 'custom_field' == $source && $this->admin_options['tools']['thumbnail']['resize'] ) {
+                    $thumb_url = get_post_meta(
+                        $post_id,
+                        $this->admin_options['tools']['thumbnail']['field'],
+                        true
+                    );
+
+                    if ( ! $thumb_url || ! Helper::is_image_url($thumb_url) ) {
+                        // Is this an attachment ID instead of an image URL?
+                        // If so, try to fetch the image
+                        if ( Helper::is_number($thumb_url) ) {
+                            $thumb_url = wp_get_attachment_image_src($thumb_url, 'full');
+                            $thumb_url = is_array($thumb_url) ? $thumb_url[0] : null;
+                        } else {
+                            $thumb_url = null;
+                        }
+                    }
+
+                    if ( $thumb_url && Helper::is_image_url($thumb_url) ) {
+                        $file_path = $this->url_to_path($thumb_url, $post_id);
+                    }
+                } else {
+                    $file_meta = $this->get_file_meta($post_id, $source);
+
+                    if ( is_array($file_meta) && isset($file_meta['path']) ) {
+                        $alt = isset($file_meta['alt']) ? $file_meta['alt'] : '';
+                        $file_path = $file_meta['path'];
                     }
                 }
 
-                if ( $thumb_url && Helper::is_image_url($thumb_url) ) {
-                    $file_path = $this->url_to_path($thumb_url, $post_id);
-                }
-            } else {
-                $file_meta = $this->get_file_meta($post_id, $source);
-
-                if ( is_array($file_meta) && isset($file_meta['path']) ) {
-                    $alt = isset($file_meta['alt']) ? $file_meta['alt'] : '';
-                    $file_path = $file_meta['path'];
+                if ( $file_path ) {
+                    $extension = pathinfo($file_path, PATHINFO_EXTENSION);
+                    $thumb_url = $this->resize(
+                        $file_path,
+                        $filename . '.' . $extension,
+                        $size,
+                        $crop
+                    );
                 }
             }
-
-            if ( $file_path ) {
-                $extension = pathinfo($file_path, PATHINFO_EXTENSION);
-                $thumb_url = $this->resize(
-                    $file_path,
-                    $filename . '.' . $extension,
-                    $size,
-                    $crop
-                );
+            // Uploads folder is missing, bail
+            else {
+                $classes[] = 'wpp_def_no_uploads';
             }
         }
 
@@ -1032,5 +1032,79 @@ class Image {
         // phpcs:enable
 
         return $this->default_thumbnail;
+    }
+
+    /**
+     * Creates the /uploads/wordpress-popular-posts directory.
+     *
+     * @access  private
+     * @since   7.4.5
+     */
+    private function create_cache_folder()
+    {
+        $wp_upload_dir = wp_get_upload_dir();
+
+        $this->uploads_dir['basedir'] = $wp_upload_dir['basedir'] . '/wordpress-popular-posts';
+        $this->uploads_dir['baseurl'] = $wp_upload_dir['baseurl'] . '/wordpress-popular-posts';
+
+        if ( ! is_dir($this->uploads_dir['basedir']) ) {
+            // Couldn't create the folder
+            if ( ! wp_mkdir_p($this->uploads_dir['basedir']) ) {
+                $this->uploads_dir = [];
+                return;
+            }
+        }
+    }
+
+    /**
+     * Creates plugin's .htaccess file in /uploads/wordpress-popular-posts.
+     *
+     * @access  private
+     * @since   7.4.5
+     */
+    private function create_htaccess_file()
+    {
+        $uploads_dir = $this->get_plugin_uploads_dir();
+
+        // Cache folder is not available
+        if ( ! $uploads_dir ) {
+            return;
+        }
+
+        // Folder doesn't exist or is not writable
+        if ( ! is_dir($uploads_dir['basedir']) || ! is_writable($uploads_dir['basedir']) ) {
+            return;
+        }
+
+        $htaccess_path = $uploads_dir['basedir'] . '/.htaccess';
+        $htaccess_content = "# Begin WP Popular Posts\n" .
+                        "<FilesMatch \"\.(php|php[0-9]|phtml)$\">\n" .
+                        "    # Apache 2.4+\n" .
+                        "    <IfModule mod_authz_core.c>\n" .
+                        "        Require all denied\n" .
+                        "    </IfModule>\n" .
+                        "    \n" .
+                        "    # Apache 2.2 and older\n" .
+                        "    <IfModule !mod_authz_core.c>\n" .
+                        "        Order allow,deny\n" .
+                        "        Deny from all\n" .
+                        "    </IfModule>\n" .
+                        "</FilesMatch>\n" .
+                        "# End WP Popular Posts\n";
+
+        if ( file_exists($htaccess_path) ) {
+            $existing_content = file_get_contents($htaccess_path);
+
+            if ( strpos($existing_content, 'WP Popular Posts') !== false ) {
+                return; // File is already configured properly
+            }
+        }
+
+        @file_put_contents($htaccess_path, $htaccess_content);
+
+        // Set correct file permissions
+        $stat = stat(dirname($htaccess_path));
+        $perms = $stat['mode'] & 0644;
+        @chmod($htaccess_path, $perms);
     }
 }
