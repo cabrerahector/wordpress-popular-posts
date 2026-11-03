@@ -16,7 +16,7 @@
  * Plugin Name:       WP Popular Posts
  * Plugin URI:        https://wordpress.org/plugins/wordpress-popular-posts/
  * Description:       A highly customizable plugin that displays your most popular posts.
- * Version:           7.4.4
+ * Version:           7.4.5
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Hector Cabrera
@@ -31,7 +31,7 @@ if ( ! defined( 'WPINC' ) ) {
     die();
 }
 
-define('WPP_VERSION', '7.4.4');
+define('WPP_VERSION', '7.4.5');
 
 $wpp_main_plugin_file = __FILE__; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- It is prefixed
 // Load plugin bootstrap
