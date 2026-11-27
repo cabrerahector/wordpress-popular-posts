@@ -94,13 +94,14 @@ if ( 'tools' == $current ) {
                             </td>
                         </tr>
                         <?php
-                        $wp_upload_dir = wp_get_upload_dir();
-                        if ( is_dir($wp_upload_dir['basedir'] . '/wordpress-popular-posts') ) :
+                        $wpp_uploads_dir = $this->thumbnail->get_plugin_uploads_dir();
+                        if ( isset($wpp_uploads_dir['basedir']) && is_dir($wpp_uploads_dir['basedir']) ) :
                             ?>
                             <tr valign="top">
                                 <th scope="row"></th>
                                 <td>
                                     <input type="button" name="wpp-reset-image-cache" id="wpp-reset-image-cache" class="button-secondary" value="<?php esc_attr_e('Empty image cache', 'wordpress-popular-posts'); ?>">
+                                    <div id="wpp-cache-status"></div>
                                     <p class="description"><?php esc_html_e("Use this button to clear WPP's thumbnails cache", 'wordpress-popular-posts'); ?>.</p>
                                 </td>
                             </tr>

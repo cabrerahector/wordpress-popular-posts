@@ -250,6 +250,68 @@ if ( wppChartContainer && WPPChart.canRender() ) {
  */
 const wppThumbnailSrc = document.getElementById('thumb_source');
 
+// Helper utility to pause execution
+const wppSleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const wppHandleClearCacheThumbnail = async (onProgress) => {
+    let done = false;
+    let errorCount = 0;
+    const maxRetries = 3;
+
+    while (!done) {
+        try {
+            const response = await fetch(ajaxurl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: new URLSearchParams({
+                    action: 'wpp_clear_thumbnail',
+                    token: wpp_admin_params.nonce_reset_thumbnails
+                })
+            });
+
+            if ( ! response.ok ) {
+                throw new Error(`HTTP server error: ${response.status}`);
+            }
+
+            const responseData = await response.json();
+
+            if ( responseData.status !== 'success' ) {
+                throw new Error(responseData.message);
+            }
+
+            errorCount = 0;
+            done = responseData.remaining <= 0;
+
+            if ( typeof onProgress === 'function' ) {
+                onProgress({
+                    remaining: responseData.remaining,
+                    done: done,
+                    message: responseData.message
+                });
+            }
+
+            if ( done ) {
+                return { success: true, message: responseData.message };
+            } else {
+                await wppSleep(300);
+            }
+        } catch (error) {
+            errorCount++;
+            console.warn(`Batch failed (${errorCount}/${maxRetries}): ${error.message}`);
+
+            if ( errorCount >= maxRetries ) {
+                console.error('Too many sequential failures. Aborting process.');
+                // Return failure details so the outer function knows why it stopped
+                return { success: false, error: error.message };
+            }
+
+            await wppSleep(2000);
+        }
+    }
+};
+
 if ( wppThumbnailSrc ) {
     const wppThumbnailCustomFieldNameRow = document.getElementById('row_custom_field');
     const wppThumbnailCustomFieldImgResizeRow = document.getElementById('row_custom_field_resize');
@@ -295,7 +357,7 @@ if ( wppThumbnailSrc ) {
 
     wppThumbnailResetBtn.addEventListener('click', () => resetDefaultThumbnail());
 
-    wppThumbnailCacheDeleteBtn.addEventListener('click', () => clearThumbnailsCache());
+    wppThumbnailCacheDeleteBtn.addEventListener('click', (e) => onClearCacheButtonClick(e));
 
     wppLogLimitDropdown.addEventListener('change', (e) => {
         const me = e.target,
@@ -354,38 +416,31 @@ if ( wppThumbnailSrc ) {
         });
     };
 
-    const clearThumbnailsCache = () => {
+    const onClearCacheButtonClick = async (e) => {
         if ( confirm(wpp_admin_params.text_confirm_image_cache_reset + " \n\n"  + wpp_admin_params.text_continue) ) {
-            fetch(ajaxurl, {
-                method: 'POST',
-                body: new URLSearchParams({
-                    action: 'wpp_clear_thumbnail',
-                    token: wpp_admin_params.nonce_reset_thumbnails
-                })
-            })
-            .then((response) => response.text())
-            .then((response) => {
-                let msg = '';
+            const button = e.target;
+            const statusText = document.querySelector('#wpp-cache-status');
+            const clearCacheWarning = document.querySelector('#wpp-empty-image-cache-warning');
 
-                switch(response) {
-                    case '1':
-                        msg = wpp_admin_params.text_image_cache_cleared;
-                        break;
-                    case '2':
-                        msg = wpp_admin_params.text_image_cache_already_empty;
-                        break;
-                    case '4':
-                        msg = wpp_admin_params.text_insufficient_permissions;
-                        break;
-                    default:
-                        msg = wpp_admin_params.text_invalid_action;
-                        break;
+            if ( clearCacheWarning ) {
+                clearCacheWarning.querySelector('.notice-dismiss').click();
+            }
+
+            button.disabled = true;
+            statusText.textContent = 'Starting thumbnail cache cleanup...';
+
+            const result = await wppHandleClearCacheThumbnail((progress) => {
+                if ( ! progress.done ) {
+                    statusText.textContent = progress.message;
                 }
-
-                alert(msg);
             });
+
+            statusText.textContent = result.success ? result.message : result.error;
+
+            button.disabled = false;
         }
     };
+
 
     const isCachingDataForTooLong = () => {
         const cacheInternalValue = parseInt(wppCacheOptionsRow.querySelector('#cache_interval_value').value, 10);

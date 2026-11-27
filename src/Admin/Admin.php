@@ -1065,52 +1065,23 @@ class Admin {
      */
     public function clear_thumbnails()
     {
-        $wpp_uploads_dir = $this->thumbnail->get_plugin_uploads_dir();
         $token = isset($_POST['token']) ? $_POST['token'] : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- This is a nonce
 
         if (
             current_user_can('manage_options')
             && wp_verify_nonce($token, 'wpp_nonce_reset_thumbnails')
         ) {
-            echo $this->delete_thumbnails(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- delete_thumbnails() always returns an integer value
-        } else {
-            echo 4;
+            $response = $this->thumbnail->clear_cache_folder();
+            wp_send_json($response);
         }
+
+        wp_send_json([
+            'status' => 'error',
+            'status_code' => 'unauthorized',
+            'message' => __('Sorry, you do not have enough permissions to do this. Please contact the site administrator for support.', 'wordpress-popular-posts')
+        ]);
 
         wp_die();
-    }
-
-    /**
-     * Deletes WPP thumbnails from the uploads/wordpress-popular-posts folder.
-     *
-     * @since  7.0.0
-     * @return int   1 on success, 2 if no thumbnails were found, 3 if WPP's folder can't be reached
-     */
-    private function delete_thumbnails()
-    {
-        $wpp_uploads_dir = $this->thumbnail->get_plugin_uploads_dir();
-
-        if (
-            is_array($wpp_uploads_dir)
-            && ! empty($wpp_uploads_dir)
-            && is_dir($wpp_uploads_dir['basedir'])
-        ) {
-            $files = glob("{$wpp_uploads_dir['basedir']}/*");
-
-            if ( is_array($files) && ! empty($files) ) {
-                foreach( $files as $file ) {
-                    if ( is_file($file) ) {
-                        wp_delete_file($file); // delete file
-                    }
-                }
-
-                return 1;
-            }
-
-            return 2;
-        }
-
-        return 3;
     }
 
     /**

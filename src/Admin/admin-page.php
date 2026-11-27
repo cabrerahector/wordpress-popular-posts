@@ -67,9 +67,7 @@ if ( isset($_POST['section']) && current_user_can('manage_options') ) {
                     $this->flush_transients();
                 }
 
-                if ( $thumbnail_format !== $this->config['tools']['thumbnail']['format'] ) {
-                    $this->delete_thumbnails();
-                }
+                $show_clear_thumbnail_cache_notice = ( $thumbnail_format !== $this->config['tools']['thumbnail']['format'] );
 
                 $this->config['tools']['thumbnail']['source'] = $thumb_source;
                 $this->config['tools']['thumbnail']['format'] = $thumbnail_format;
@@ -80,6 +78,10 @@ if ( isset($_POST['section']) && current_user_can('manage_options') ) {
 
                 update_option('wpp_settings_config', $this->config );
                 echo '<div class="notice notice-success is-dismissible"><p><strong>' . esc_html(__('Settings saved.', 'wordpress-popular-posts')) . '</strong></p></div>';
+
+                if ( $show_clear_thumbnail_cache_notice ) {
+                    echo '<div class="notice notice-warning is-dismissible" id="wpp-empty-image-cache-warning"><p><strong>' . esc_html(__('Please use the "Empty image cache" button under "Thumbnails" to regenerate your thumbnails.', 'wordpress-popular-posts')) . '</strong></p></div>';
+                }
             }
         }
     }

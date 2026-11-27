@@ -9,6 +9,8 @@
 
 namespace WordPressPopularPosts;
 
+use FilesystemIterator;
+
 class Image {
 
     /**
@@ -216,8 +218,8 @@ class Image {
         }
         // Build a new thumbnail (if needed) and return it
         else {
-            // Uploads folder is present
-            if ( $this->get_plugin_uploads_dir() ) {
+            // Uploads folder is present and we can read it
+            if ( $this->get_plugin_uploads_dir() && ! $this->is_cache_folder_locked() ) {
                 $filename = $post_id . '-' . $source . '-' . $size[0] . 'x' . $size[1];
                 $cached = $this->exists($filename);
 
@@ -308,7 +310,7 @@ class Image {
                     );
                 }
             }
-            // Uploads folder is missing, bail
+            // Uploads folder is missing / can't read it, bail
             else {
                 $classes[] = 'wpp_def_no_uploads';
             }
@@ -1106,5 +1108,203 @@ class Image {
         $stat = stat(dirname($htaccess_path));
         $perms = $stat['mode'] & 0644;
         @chmod($htaccess_path, $perms);
+    }
+
+    /**
+     * Checks whether the /uploads/wordpress-popular-posts/ directory
+     * is flagged as "locked".
+     *
+     * @access  private
+     * @since   7.4.5
+     * @return  boolean
+     */
+    private function is_cache_folder_locked()
+    {
+        $uploads_dir = $this->get_plugin_uploads_dir();
+
+        // Folder is not available
+        if ( ! isset($uploads_dir['basedir']) || ! is_dir($uploads_dir['basedir']) || ! is_readable($uploads_dir['basedir']) ) {
+            return false;
+        }
+
+        $lock_file = trailingslashit($uploads_dir['basedir']) . '.wpp_lock';
+
+        if ( file_exists($lock_file) ) {
+            $lock_time = @filemtime($lock_file);
+            $current_time = time();
+            $expiration_time = 15 * MINUTE_IN_SECONDS; // 15 minutes
+
+            // If the file timestamp is valid and fresh, block thumbnail generation
+            if ( $lock_time && ($current_time - $lock_time) < $expiration_time ) {
+                return true;
+            }
+
+            // If it's expired, safely drop the stale lock file
+            wp_delete_file($lock_file);
+        }
+
+        return false;
+    }
+
+    /**
+     * Removes all image files from /uploads/wordpress-popular-posts/
+     *
+     * @since   7.4.5
+     * @return  array
+     */
+    public function clear_cache_folder()
+    {
+        $uploads_dir = $this->get_plugin_uploads_dir();
+
+        // Folder is not available
+        if ( ! isset($uploads_dir['basedir']) || ! is_dir($uploads_dir['basedir']) || ! is_writable($uploads_dir['basedir'])  ) {
+            return [
+                'status' => 'error',
+                'status_code' => 'cache_not_available',
+                'message' => esc_html__('Cache folder is not available or has the wrong permissions', 'wordpress-popular-posts')
+            ];
+        }
+
+        $lock_file = trailingslashit($uploads_dir['basedir']) . '.wpp_lock';
+        $expiration_time = 15 * MINUTE_IN_SECONDS;
+
+        // Acquire low-level process handle right away
+        $lock_handle = @fopen($lock_file, 'c+');
+
+        if ( ! $lock_handle ) {
+            return [
+                'status' => 'error',
+                'status_code' => 'lock_unavailable',
+                'message' => esc_html__('Server Error: Unable to create or open the .wpp_lock file. Check directory permissions.', 'wordpress-popular-posts')
+            ];
+        }
+
+        // Try to get a non-blocking exclusive lock
+        if ( ! flock($lock_handle, LOCK_EX | LOCK_NB) ) {
+            fclose($lock_handle);
+
+            // If we failed to get the lock, check if the file is fresh or stale
+            if ( file_exists($lock_file) ) {
+                $lock_time = @filemtime($lock_file);
+                $time_passed = time() - $lock_time;
+
+                if ( $lock_time && $time_passed < $expiration_time ) {
+                    $time_left = $expiration_time - $time_passed;
+                    $minutes = floor($time_left / 60);
+                    $seconds = $time_left % 60;
+
+                    $time_string = ( $minutes > 0 )
+                        ? sprintf('%d minutes and %d seconds', $minutes, $seconds)
+                        : sprintf('%d seconds', $seconds);
+
+                    return [
+                        'status' => 'error',
+                        'status_code' => 'lock_active',
+                        'message' => sprintf('Process Locked: A cleanup session is active. Please wait %s or perform a manual override.', $time_string)
+                    ];
+                }
+            }
+
+            // If flock failed but the file is older than 15 minutes, return standard locked error
+            return [
+                'status' => 'error',
+                'status_code' => 'already_locked',
+                'message' => esc_html__('Another process is already running. Please try again later.', 'wordpress-popular-posts')
+            ];
+        }
+
+        // Write data to update filemtime on disk and clear filesystem stats cache
+        ftruncate($lock_handle, 0);
+        fwrite($lock_handle, (string) time());
+        fflush($lock_handle);
+        clearstatcache(true, $lock_file);
+
+        $batch_size = 100;
+        $sliced_files = [];
+        $total_files = 0;
+        $deleted_count = 0;
+        $remaining_count = 0;
+
+        try {
+            $iterator = new FilesystemIterator(
+                trailingslashit($uploads_dir['basedir']),
+                FilesystemIterator::SKIP_DOTS
+            );
+
+            $allowed_extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'];
+
+            foreach ($iterator as $file_info) {
+                if ( $file_info->isFile() ) {
+                    $filename = $file_info->getFilename();
+
+                    if ( $filename === '.wpp_lock' ) {
+                        continue;
+                    }
+
+                    $ext = strtolower($file_info->getExtension());
+
+                    if ( in_array($ext, $allowed_extensions, true) ) {
+                        $total_files++;
+
+                        if ( count($sliced_files) < $batch_size ) {
+                            $sliced_files[] = $file_info->getPathname();
+                        }
+                    }
+                }
+            }
+
+            // If no matching files remain, clean up and exit early
+            if ( empty($sliced_files) ) {
+                flock($lock_handle, LOCK_UN);
+                fclose($lock_handle);
+                wp_delete_file($lock_file);
+
+                return [
+                    'status' => 'success',
+                    'deleted' => 0,
+                    'remaining' => 0,
+                    'message' => esc_html__('Cleanup completed!', 'wordpress-popular-posts')
+                ];
+            }
+
+            // Delete the current slice
+            foreach ($sliced_files as $file) {
+                if ( wp_delete_file($file) ) {
+                    $deleted_count++;
+                }
+            }
+
+            $remaining_count = $total_files - $deleted_count;
+
+            // Clean up physical lock file entirely if this was the final batch item
+            if ( $remaining_count <= 0 ) {
+                flock($lock_handle, LOCK_UN);
+                fclose($lock_handle);
+                wp_delete_file($lock_file);
+            }
+
+            return [
+                'status' => 'success',
+                'deleted' => $deleted_count,
+                'remaining' => $remaining_count,
+                'message' => sprintf(
+                    /* translators: first number corresponds to the amount of images deleted in the current batch, and the second corresponds to total files left in cache */
+                    esc_html__('Batch processed. Deleted %d images. (~%d files left in cache)', 'wordpress-popular-posts'),
+                    $deleted_count,
+                    $remaining_count
+                )
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'status' => 'error',
+                'status_code' => 'filesystem_error',
+                'message' => $e->getMessage()
+            ];
+        } finally {
+            if ( is_resource($lock_handle) ) {
+                flock($lock_handle, LOCK_UN);
+                fclose($lock_handle);
+            }
+        }
     }
 }
