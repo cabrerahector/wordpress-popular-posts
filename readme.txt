@@ -114,6 +114,14 @@ The FAQ section has been moved [here](https://github.com/cabrerahector/wordpress
 
 == Changelog ==
 
+= 7.4.5 =
+
+- Fixes an issue that prevented popular posts lists from loading when sorting posts by average views count (props to robin-labadie and seryogakovalyov!)
+- Plugin's "Empty image cache" button now deletes image files in batches (props to der-bank-blog and matta-cib!)
+- Updates dependencies and introduces some minor improvements.
+
+[Release notes](https://cabrerahector.com/wordpress/wp-popular-posts-7-4-performance-impromevents-new-admin-views-column/#7.4.4)
+
 = 7.4.4 =
 
 - Security enhancements (shoutout to the teams at Wordfence and WordPress Plugins!)
