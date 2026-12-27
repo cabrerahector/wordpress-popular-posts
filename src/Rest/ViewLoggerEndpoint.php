@@ -173,15 +173,15 @@ class ViewLoggerEndpoint extends Endpoint {
                     'last_updated' => $date_time_with_seconds,
                     'data' => [
                         $post_ID => [
-                            $key => 1
+                            $key => $views
                         ]
                     ]
                 ];
             } else {
                 if ( ! isset($wpp_cache['data'][$post_ID][$key]) ) {
-                    $wpp_cache['data'][$post_ID][$key] = 1;
+                    $wpp_cache['data'][$post_ID][$key] = $views;
                 } else {
-                    $wpp_cache['data'][$post_ID][$key] += 1;
+                    $wpp_cache['data'][$post_ID][$key] += $views;
                 }
             }
 
